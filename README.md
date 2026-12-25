@@ -45,3 +45,7 @@ You need JDK 17 and the Android SDK.
 The APK is written to `app/build/outputs/apk/debug/app-debug.apk`.
 
 GitHub Actions builds the same APK on pushes and pull requests. Download it from the run's **Artifacts** section.
+
+## License
+
+Licensed under the GNU General Public License, version 2. See [LICENSE](LICENSE).
