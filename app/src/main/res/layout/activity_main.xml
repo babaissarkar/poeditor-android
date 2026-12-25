@@ -7,6 +7,14 @@
     android:gravity="center">
 
     <Button
+        android:id="@+id/btnResume"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginBottom="12dp"
+        android:textAllCaps="false"
+        android:visibility="gone"/>
+
+    <Button
         android:id="@+id/btnOpenPo"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"

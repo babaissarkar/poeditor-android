@@ -40,11 +40,13 @@ public class TranslateActivity extends Activity {
     private final List<Po.Entry> entries = new ArrayList<>();
     private int selectedIndex = -1;
     private String lastQuery;
+    private boolean listHidden, closing;
 
     private ListView list;
     private EntryAdapter adapter;
     private TextView title, status, source;
     private EditText target;
+    private Button btnToggleList;
     private final EntryUndoManager undo = new EntryUndoManager();
     private final SyntaxHighlighter.Palette palette = SyntaxHighlighter.Palette.light();
 
@@ -67,6 +69,7 @@ public class TranslateActivity extends Activity {
         source = findViewById(R.id.sourceText);
         target = findViewById(R.id.targetText);
         list = findViewById(R.id.entryList);
+        btnToggleList = findViewById(R.id.btnToggleList);
 
         adapter = new EntryAdapter(this, entries);
         list.setAdapter(adapter);
@@ -102,39 +105,90 @@ public class TranslateActivity extends Activity {
             }
         });
 
-        if (savedInstanceState != null) restore(savedInstanceState);
-        else {
-            Uri u = getIntent().getData();
-            if (u != null) {
-                String name = getIntent().getStringExtra("display_name");
-                try { load(u, name); }
-                catch (IOException ex) { toast("Cannot open: " + ex.getMessage()); finish(); }
-            }
+        findViewById(R.id.btnPrev).setOnClickListener(v -> jump(e -> true, -1));
+        findViewById(R.id.btnNext).setOnClickListener(v -> jump(e -> true, 1));
+        btnToggleList.setOnClickListener(v -> {
+            setListHidden(!listHidden);
+            if (!listHidden) list.setSelection(Math.max(selectedIndex, 0));
+        });
+
+        // After Android kills the process, or from "Resume", continue the stored session.
+        if (savedInstanceState != null || getIntent().getBooleanExtra("resume", false)) {
+            Session s = Session.read(this);
+            if (s != null) { restore(s); return; }
         }
+        Uri u = getIntent().getData();
+        if (u == null) { finish(); return; }
+        try { load(u, getIntent().getStringExtra("display_name")); }
+        catch (IOException | SecurityException ex) { toast("Cannot open: " + ex.getMessage()); finish(); }
     }
 
     @Override
-    protected void onSaveInstanceState(Bundle out) {
-        super.onSaveInstanceState(out);
-        out.putString("uri", uri == null ? null : uri.toString());
-        out.putString("displayName", displayName);
-        out.putString("eol", eol);
-        out.putInt("selectedIndex", selectedIndex);
-        out.putSerializable("all", new ArrayList<>(all));
+    protected void onStop() {
+        super.onStop();
+        persist();
     }
 
-    @SuppressWarnings("unchecked")
-    private void restore(Bundle b) {
-        String u = b.getString("uri");
-        uri = u == null ? null : Uri.parse(u);
-        displayName = b.getString("displayName");
-        eol = b.getString("eol", "\n");
-        List<Po.Entry> restored = (List<Po.Entry>) b.getSerializable("all");
-        if (restored != null) all = new ArrayList<>(restored);
+    // ------------------------------------------------------------ session
+
+    private void persist() {
+        if (closing || uri == null) return;
+        Session s = new Session();
+        s.uri = uri.toString();
+        s.displayName = displayName;
+        s.eol = eol;
+        s.lastQuery = lastQuery;
+        s.all = new ArrayList<>(all);
+        s.selectedIndex = selectedIndex;
+        s.caret = target.getSelectionStart();
+        s.listFirst = list.getFirstVisiblePosition();
+        View first = list.getChildAt(0);
+        s.listTop = first == null ? 0 : first.getTop() - list.getPaddingTop();
+        s.listHidden = listHidden;
+        try { s.write(this); }
+        catch (IOException ex) { toast("Could not keep session: " + ex.getMessage()); }
+    }
+
+    private void restore(Session s) {
+        uri = Uri.parse(s.uri);
+        displayName = s.displayName;
+        eol = s.eol;
+        lastQuery = s.lastQuery;
+        all = s.all;
+        if (!s.unsaved()) {
+            // Nothing to lose, so prefer what is on disk now.
+            try {
+                String text = readAll(uri);
+                eol = text.contains("\r\n") ? "\r\n" : "\n";
+                all = Po.parseBlocks(text);
+            } catch (IOException | SecurityException ignored) {}
+        }
         rebuildEntries();
-        int sel = b.getInt("selectedIndex", -1);
-        if (sel >= 0 && sel < entries.size()) select(sel);
-        else { adapter.notifyDataSetChanged(); updateStatus(); }
+        if (s.selectedIndex >= 0 && s.selectedIndex < entries.size()) {
+            markSelected(s.selectedIndex);
+            if (target.isEnabled() && s.caret >= 0)
+                target.setSelection(Math.min(s.caret, target.length()));
+        } else {
+            adapter.notifyDataSetChanged();
+            updateStatus();
+        }
+        setListHidden(s.listHidden);
+        list.setSelectionFromTop(s.listFirst, s.listTop);
+    }
+
+    /** Leave on purpose: the session is finished with. */
+    private void close() {
+        closing = true;
+        Session.delete(this);
+        finish();
+    }
+
+    private void setListHidden(boolean hidden) {
+        listHidden = hidden;
+        int v = hidden ? View.GONE : View.VISIBLE;
+        list.setVisibility(v);
+        findViewById(R.id.listDivider).setVisibility(v);
+        btnToggleList.setText(hidden ? "▼ Show list" : "▲ Hide list");
     }
 
     // ------------------------------------------------------------ file I/O
@@ -172,6 +226,7 @@ public class TranslateActivity extends Activity {
             for (Po.Entry e : all) if (e.modified()) { e.lines = e.rebuilt(); e.parse(); }
             adapter.notifyDataSetChanged();
             updateStatus();
+            persist();
             toast("Saved");
             return true;
         } catch (IOException ex) {
@@ -213,10 +268,14 @@ public class TranslateActivity extends Activity {
 
     private void select(int i) {
         if (i < 0 || i >= entries.size()) return;
+        markSelected(i);
+        list.smoothScrollToPosition(i);
+    }
+
+    private void markSelected(int i) {
         selectedIndex = i;
         adapter.setSelectedPosition(i);
         adapter.notifyDataSetChanged();
-        list.smoothScrollToPosition(i);
         showEntry(entries.get(i));
     }
 
@@ -382,7 +441,10 @@ public class TranslateActivity extends Activity {
     }
 
     private void pickOpen() {
-        if (!confirmDiscard()) return;
+        confirmDiscard(this::launchPicker);
+    }
+
+    private void launchPicker() {
         Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT);
         i.addCategory(Intent.CATEGORY_OPENABLE);
         i.setType("*/*");
@@ -394,20 +456,23 @@ public class TranslateActivity extends Activity {
 
     @Override
     public void onBackPressed() {
-        if (!confirmDiscard()) return;
-        finish();
+        if (listHidden) {   // first Back brings the list back
+            setListHidden(false);
+            list.setSelection(Math.max(selectedIndex, 0));
+            return;
+        }
+        confirmDiscard(this::close);
     }
 
-    private boolean confirmDiscard() {
-        if (!unsaved()) return true;
-        final boolean[] ok = {false};
+    /** Dialogs don't block, so what comes next is passed in. */
+    private void confirmDiscard(Runnable then) {
+        if (!unsaved()) { then.run(); return; }
         new AlertDialog.Builder(this)
                 .setMessage("Save changes?")
-                .setPositiveButton("Save", (d, w) -> ok[0] = save())
-                .setNegativeButton("Discard", (d, w) -> ok[0] = true)
+                .setPositiveButton("Save", (d, w) -> { if (save()) then.run(); })
+                .setNegativeButton("Discard", (d, w) -> then.run())
                 .setNeutralButton("Cancel", null)
                 .show();
-        return ok[0];
     }
 
     // ------------------------------------------------------------ hardware keys

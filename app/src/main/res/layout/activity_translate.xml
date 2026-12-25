@@ -78,7 +78,43 @@
             android:divider="#DDDDDD"
             android:dividerHeight="1dp"/>
 
+        <!-- Stays visible when the list is hidden -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="40dp"
+            android:orientation="horizontal"
+            android:background="#E8EAF6">
+
+        <Button
+            android:id="@+id/btnPrev"
+            style="?android:attr/borderlessButtonStyle"
+            android:layout_width="0dp"
+            android:layout_height="match_parent"
+            android:layout_weight="1"
+            android:text="‹ Prev"
+            android:textAllCaps="false"/>
+
+        <Button
+            android:id="@+id/btnToggleList"
+            style="?android:attr/borderlessButtonStyle"
+            android:layout_width="0dp"
+            android:layout_height="match_parent"
+            android:layout_weight="2"
+            android:text="▲ Hide list"
+            android:textAllCaps="false"/>
+
+        <Button
+            android:id="@+id/btnNext"
+            style="?android:attr/borderlessButtonStyle"
+            android:layout_width="0dp"
+            android:layout_height="match_parent"
+            android:layout_weight="1"
+            android:text="Next ›"
+            android:textAllCaps="false"/>
+        </LinearLayout>
+
         <View
+            android:id="@+id/listDivider"
             android:layout_width="match_parent"
             android:layout_height="1dp"
             android:background="#CCCCCC"/>
@@ -98,6 +134,7 @@
 
                 <TextView
                     android:id="@+id/sourceText"
+                    android:saveEnabled="false"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:textIsSelectable="true"
@@ -112,6 +149,7 @@
 
             <EditText
                 android:id="@+id/targetText"
+                android:saveEnabled="false"
                 android:layout_width="match_parent"
                 android:layout_height="0dp"
                 android:layout_weight="1"

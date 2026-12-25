@@ -1,10 +1,12 @@
 package com.babai.poed;
 
 import android.app.Activity;
+import android.app.AlertDialog;
 import android.content.Intent;
 import android.database.Cursor;
 import android.net.Uri;
 import android.os.Bundle;
+import android.view.View;
 import android.provider.OpenableColumns;
 import android.widget.Button;
 import android.widget.Toast;
@@ -20,10 +22,41 @@ public class MainActivity extends Activity {
         setContentView(R.layout.activity_main);
 
         Button btnOpen = findViewById(R.id.btnOpenPo);
-        btnOpen.setOnClickListener(v -> openPoFile());
+        btnOpen.setOnClickListener(v -> guardSession(this::openPoFile));
 
         Button btnNew = findViewById(R.id.btnNewPo);
-        if (btnNew != null) btnNew.setOnClickListener(v -> newPoFile());
+        if (btnNew != null) btnNew.setOnClickListener(v -> guardSession(this::newPoFile));
+
+        findViewById(R.id.btnResume).setOnClickListener(v -> resumeSession());
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        Session s = Session.read(this);
+        Button b = findViewById(R.id.btnResume);
+        b.setVisibility(s == null ? View.GONE : View.VISIBLE);
+        if (s != null) b.setText("Resume " + s.displayName + (s.unsaved() ? " (unsaved changes)" : ""));
+    }
+
+    private void resumeSession() {
+        startActivity(new Intent(this, TranslateActivity.class).putExtra("resume", true));
+    }
+
+    /** Opening another file replaces the stored session, so ask if that would lose edits. */
+    private void guardSession(Runnable then) {
+        Session s = Session.read(this);
+        if (s == null || !s.unsaved()) { then.run(); return; }
+        new AlertDialog.Builder(this)
+                .setMessage(s.displayName + " has unsaved changes.")
+                .setPositiveButton("Resume", (d, w) -> resumeSession())
+                .setNegativeButton("Discard", (d, w) -> {
+                    Session.delete(this);
+                    onResume();
+                    then.run();
+                })
+                .setNeutralButton("Cancel", null)
+                .show();
     }
 
     private void openPoFile() {
